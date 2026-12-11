@@ -23,18 +23,7 @@ public sealed class JarParser : IJarParser
     public JarParser(JarParserOptions? options = null)
     {
         options ??= JarParserOptions.Default;
-        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxDepth);
-        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxMetadataSize);
-        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxNestedJarSize);
-        ArgumentNullException.ThrowIfNull(options.MetadataReaders);
-
-        IJarMetadataReader[] readers = [.. options.MetadataReaders];
-        if (Array.IndexOf(readers, null) >= 0)
-        {
-            throw new ArgumentException("Metadata readers must not be null.", nameof(options));
-        }
-
-        _resolver = new JarTreeResolver(readers, options);
+        _resolver = new JarTreeResolver(options.MetadataReaders, options);
     }
 
     /// <summary>A shared parser with the default options.</summary>

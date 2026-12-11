@@ -126,12 +126,18 @@ recorded as `JarProblem`s on the affected node. Only an unreadable *root* file t
 ```csharp
 var parser = new JarParser(JarParserOptions.Default with
 {
+    ScanNestedJars = true,        // false: read only the file's own mods; no nested jar is listed, opened or inflated
     MaxDepth = 1,                 // open the root and its direct nested jars; list deeper ones without opening them
     IncludeUndeclaredJars = true, // also list *.jar entries no metadata declares
     MaxNestedJarSize = 64 << 20,  // bounds memory per nesting level (default 256 MiB)
     MaxMetadataSize = 1 << 20,    // default 4 MiB
 });
 ```
+
+`MaxDepth`, `MaxNestedJarSize` and `MaxMetadataSize` must be at least 1. Options are validated as they are set, so a
+zero or negative value throws `ArgumentOutOfRangeException` from the `with` expression itself. To skip Jar-in-Jar
+entirely, set `ScanNestedJars = false` rather than a depth of 0. Parsing a whole mods folder then needs no
+decompression beyond each file's metadata.
 
 ### Extending: other metadata formats
 

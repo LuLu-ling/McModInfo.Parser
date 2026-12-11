@@ -80,15 +80,36 @@ public class JarParserTests
     [Fact]
     public void Lists_but_does_not_open_jars_beyond_max_depth()
     {
-        var jar = TestJar.Fabric("root", "1.0", "a.jar").With("a.jar", TestJar.Fabric("a", "1.0", "b.jar").With("b.jar", new TestJar()));
+        var jar = TestJar.Fabric("root", "1.0", "a.jar")
+            .With("a.jar", TestJar.Fabric("a", "1.0", "b.jar").With("b.jar", TestJar.Fabric("b", "1.0", "c.jar").With("c.jar", new TestJar())));
 
-        var shallow = jar.Parse(JarParserOptions.Default with { MaxDepth = 0 });
-        var nested = Assert.Single(shallow.NestedJars);
-        Assert.Empty(nested.Mods);
-        Assert.Empty(nested.NestedJars);
-        Assert.True(nested.Size > 0);
+        var shallow = jar.Parse(JarParserOptions.Default with { MaxDepth = 1 });
+        var opened = Assert.Single(shallow.NestedJars);
+        Assert.Equal("a", Assert.Single(opened.Mods).Id);
+        var listed = Assert.Single(opened.NestedJars);
+        Assert.Empty(listed.Mods);
+        Assert.Empty(listed.NestedJars);
+        Assert.True(listed.Size > 0);
 
-        Assert.Equal(2, jar.Parse(JarParserOptions.Default with { MaxDepth = 1 }).Descendants().Count());
+        Assert.Equal(["a", "b"], jar.Parse(JarParserOptions.Default with { MaxDepth = 2 }).Descendants().SelectMany(n => n.Mods).Select(m => m.Id));
+    }
+
+    [Fact]
+    public void Skips_jar_in_jar_entirely_when_scanning_is_disabled()
+    {
+        var options = JarParserOptions.Default with { ScanNestedJars = false, IncludeUndeclaredJars = true };
+
+        var root = TestJar.Fabric("root", "1.0", "missing.jar", "corrupt.jar", "good.jar")
+            .With("META-INF/jarjar/metadata.json", """{"jars": [{"path": "good.jar"}]}""")
+            .With("corrupt.jar", "not a zip") // Would be an InvalidArchive problem if it were opened.
+            .With("good.jar", TestJar.Fabric("good", "1.0"))
+            .With("libs/undeclared.jar", new TestJar())
+            .Parse(options);
+
+        Assert.Equal("root", Assert.Single(root.Mods).Id);
+        Assert.Empty(root.NestedJars);
+        Assert.Empty(root.Problems);
+        Assert.Empty(root.GetDependencyLinks());
     }
 
     [Fact]
@@ -222,11 +243,41 @@ public class JarParserTests
         Assert.Throws<OperationCanceledException>(() => JarParser.Default.Parse(new MemoryStream(jar), cancellationToken: cancellation.Token));
     }
 
-    [Fact]
-    public void Validates_options()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void Rejects_limits_that_are_not_positive(int value)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new JarParser(JarParserOptions.Default with { MaxDepth = -1 }));
-        Assert.Throws<ArgumentException>(() => new JarParser(JarParserOptions.Default with { MetadataReaders = [null!] }));
+        Assert.Equal(nameof(JarParserOptions.MaxDepth),
+            Assert.Throws<ArgumentOutOfRangeException>(() => JarParserOptions.Default with { MaxDepth = value }).ParamName);
+        Assert.Equal(nameof(JarParserOptions.MaxMetadataSize),
+            Assert.Throws<ArgumentOutOfRangeException>(() => JarParserOptions.Default with { MaxMetadataSize = value }).ParamName);
+        Assert.Equal(nameof(JarParserOptions.MaxNestedJarSize),
+            Assert.Throws<ArgumentOutOfRangeException>(() => JarParserOptions.Default with { MaxNestedJarSize = value }).ParamName);
+    }
+
+    [Fact]
+    public void Accepts_the_smallest_positive_limits()
+    {
+        var options = JarParserOptions.Default with { MaxDepth = 1, MaxMetadataSize = 1, MaxNestedJarSize = 1 };
+
+        Assert.Equal((1, 1, 1), (options.MaxDepth, options.MaxMetadataSize, options.MaxNestedJarSize));
+        Assert.Equal((8, 4 << 20, 256 << 20, true), (JarParserOptions.Default.MaxDepth, JarParserOptions.Default.MaxMetadataSize,
+            JarParserOptions.Default.MaxNestedJarSize, JarParserOptions.Default.ScanNestedJars));
+    }
+
+    [Fact]
+    public void Validates_and_copies_metadata_readers()
+    {
+        Assert.Throws<ArgumentNullException>(() => JarParserOptions.Default with { MetadataReaders = null! });
+        Assert.Throws<ArgumentException>(() => JarParserOptions.Default with { MetadataReaders = [null!] });
+
+        var readers = new List<IJarMetadataReader> { JarMetadataReaders.Fabric };
+        var options = JarParserOptions.Default with { MetadataReaders = readers };
+        readers.Add(null!); // Later changes to the caller's list cannot affect the options.
+
+        Assert.Equal([JarMetadataReaders.Fabric], options.MetadataReaders);
     }
 
     [Fact]

@@ -54,7 +54,10 @@ public sealed class JarNode
     /// <summary>The mods this jar defines through its own loader metadata. Empty for plain libraries.</summary>
     public IReadOnlyList<ModInfo> Mods { get; }
 
-    /// <summary>The jars this jar embeds, in declaration order.</summary>
+    /// <summary>
+    /// The jars this jar embeds, in declaration order. Always empty when <see cref="JarParserOptions.ScanNestedJars"/>
+    /// is <see langword="false"/>.
+    /// </summary>
     public IReadOnlyList<JarNode> NestedJars { get; }
 
     /// <summary>Non-fatal problems found while inspecting this jar.</summary>

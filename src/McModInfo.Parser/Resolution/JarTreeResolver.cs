@@ -21,6 +21,12 @@ internal sealed class JarTreeResolver(IReadOnlyList<IJarMetadataReader> readers,
             ReadMetadata(archive, reader, metadata);
         }
 
+        var nestedJars = options.ScanNestedJars ? InspectNestedJars(archive, metadata, depth, cancellationToken) : [];
+        return new JarNode(jar.Path, archive.Length, jar.Source, jar.Artifact, metadata.GetMods(), nestedJars, metadata.Problems);
+    }
+
+    private JarNode[] InspectNestedJars(IJarArchive archive, JarMetadataCollector metadata, int depth, CancellationToken cancellationToken)
+    {
         if (options.IncludeUndeclaredJars)
         {
             foreach (var path in archive.FindEntries(".jar"))
@@ -37,7 +43,7 @@ internal sealed class JarTreeResolver(IReadOnlyList<IJarMetadataReader> readers,
             nestedJars[i] = InspectNested(archive, declarations[i], depth + 1, cancellationToken);
         }
 
-        return new JarNode(jar.Path, archive.Length, jar.Source, jar.Artifact, metadata.GetMods(), nestedJars, metadata.Problems);
+        return nestedJars;
     }
 
     private JarNode InspectNested(IJarArchive parent, NestedJarDeclaration jar, int depth, CancellationToken cancellationToken)
