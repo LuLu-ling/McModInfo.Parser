@@ -1,11 +1,34 @@
-# JarInJarParser
+# McModInfo.Parser
 
-Fast, allocation-conscious, non-locking parser for the **Jar-in-Jar (JiJ)** dependencies embedded in Minecraft
-**Fabric**, **Quilt**, **Forge** and **NeoForge** mods. Targets .NET 10; runs on Windows, Linux and macOS; trimming/AOT compatible; no dependencies.
+Fast, allocation-conscious, non-locking parser for Minecraft mod files. It reads:
+
+- **Mod information**: id, name, version, description, authors, homepage and the dependency list of
+  **Fabric**, **Legacy Fabric**, **Quilt**, **Forge** (including `mcmod.info`), **NeoForge** and **LiteLoader** mods.
+  A single file can declare several loaders at once.
+- **Jar-in-Jar (JiJ)** dependencies, recursively, and the **dependency links** between the mods of a file and the jars
+  embedded in it.
+
+Targets .NET 10; runs on Windows, Linux and macOS; trimming/AOT compatible; no dependencies.
 
 ```csharp
-using JarInJarParser;
+using McModInfo.Parser;
 
+JarNode file = JarParser.Default.Parse("mods/InstaRestock-Mod-3.0.0.jar");
+
+foreach (ModInfo mod in file.Mods)
+    Console.WriteLine($"{mod.Loader}: {mod.Name} ({mod.Id}) {mod.Version} by {string.Join(", ", mod.Authors)}");
+```
+
+```
+Fabric: InstaRestock (instarestock) 3.0.0 by StarRinth
+LegacyFabric: InstaRestock (instarestock) 3.0.0 by StarRinth
+NeoForge: InstaRestock (instarestock) 3.0.0 by StarRinth
+Forge: InstaRestock (instarestock) 3.0.0 by StarRinth
+```
+
+The tree of embedded jars:
+
+```csharp
 JarNode mod = JarParser.Default.Parse("mods/tacz-forge-1.20.1-1.2.0-hotfix2.jar");
 
 foreach (JarNode jar in mod.DescendantsAndSelf())
@@ -22,6 +45,20 @@ mods/tacz-forge-1.20.1-1.2.0-hotfix2.jar  [Forge:tacz 1.2.0-hotfix2]
   ...
 ```
 
+Which dependencies the file satisfies itself, and which must come from elsewhere:
+
+```csharp
+foreach (DependencyLink link in JarParser.Default.Parse("mods/sodium-fabric-0.8.14-beta.2+mc1.21.1.jar").GetDependencyLinks())
+    Console.WriteLine(link);
+```
+
+```
+Fabric:sodium 0.8.14-beta.2+mc1.21.1 -> Required minecraft 1.21 || 1.21.1
+Fabric:sodium 0.8.14-beta.2+mc1.21.1 -> Required fabricloader >=0.16.0
+Fabric:sodium 0.8.14-beta.2+mc1.21.1 -> Required fabric-block-view-api-v2 * (provided by Fabric:fabric-block-view-api-v2 1.0.11+ebb2264e19 in META-INF/jars/fabric-block-view-api-v2-1.0.11+ebb2264e19.jar)
+...
+```
+
 A whole mods folder, in parallel, with per-file error isolation:
 
 ```csharp
@@ -34,17 +71,51 @@ foreach (var result in results)
 
 ## What it understands
 
+### Mods
+
+| Loader | Metadata | Notes |
+|---|---|---|
+| `Fabric` | `fabric.mod.json` | `depends` / `recommends` / `suggests` / `conflicts` / `breaks`, `provides` |
+| `LegacyFabric` | `fabric.mod.json` | see below |
+| `Quilt` | `quilt.mod.json` | `depends` / `breaks` (with `optional`), `provides`, `contributors` |
+| `Forge` | `META-INF/mods.toml`, `mcmod.info` (1.12.2 and earlier) | `mandatory`; `requiredMods` / `dependencies` |
+| `NeoForge` | `META-INF/neoforge.mods.toml`, or a `mods.toml` depending on `neoforge` | `type`: required / optional / incompatible / discouraged |
+| `LiteLoader` | `litemod.json` | `name` is the id; `dependsOn`, `requiredAPIs` |
+
+Each `ModInfo` carries `Loader`, `Id`, `Version`, `Name`, `Description`, `Authors`, `Url`, `Dependencies` and `Provides`.
+Each `ModDependency` has a `ModId`, a `VersionRange` in the loader's own syntax (reported, not evaluated) and a
+`Kind`: `Required`, `Recommended`, `Optional`, `Discouraged` or `Incompatible`. Some details:
+
+- **Multi-loader files** report one `ModInfo` per loader. When two files describe the same mod for the same loader,
+  the first wins: `neoforge.mods.toml` over `mods.toml` over `mcmod.info`.
+- **Legacy Fabric** uses the same `fabric.mod.json` as Fabric, so the declarations decide. A mod is Legacy Fabric when
+  it or a dependency has a `legacy-fabric-*` id, or when its `minecraft` dependency admits 1.13.2 or earlier
+  (`~1.13.2`, `1.8.x`, `>=1.9 <=1.12.2`, a list of 1.12 versions, ...). A range spanning both eras (`>=1.8`) yields
+  both a `LegacyFabric` and a `Fabric` mod. Without a usable `minecraft` dependency, a mod counts as Fabric.
+- **`mcversion`** of `litemod.json` and `mcmod.info` becomes a required `minecraft` dependency, as on newer loaders.
+- **`mcmod.info` in a LiteLoader mod** (common in masa's mods) only describes it. It completes the LiteLoader mod's
+  description, homepage and authors instead of defining a Forge mod.
+- **`${file.jarVersion}`** in Forge/NeoForge versions is resolved from the manifest's `Implementation-Version`.
+
+### Dependency links
+
+`JarNode.GetDependencyLinks()` links every dependency of every mod in a file, including its embedded jars, to the mod
+in the same file that provides it, by id or `provides`. A provider must belong to the same loader family (Fabric,
+Legacy Fabric and Quilt; Forge and NeoForge; LiteLoader). When several qualify, the same loader wins, then the copy
+nested closest inside the dependent's own jar. `IsResolved` is false for what the file does not bundle: the game, the
+loader, or other mods.
+
+### Jar-in-Jar
+
 | Mechanism | Declared in | Reported as |
 |---|---|---|
-| Fabric JiJ | `fabric.mod.json` → `jars[].file` | `JarInJarSource.Fabric` |
+| Fabric / Legacy Fabric JiJ | `fabric.mod.json` → `jars[].file` | `JarInJarSource.Fabric` |
 | Quilt JiJ | `quilt.mod.json` → `quilt_loader.jars[]` | `JarInJarSource.Quilt` |
 | Forge (1.18.2+) / NeoForge JarJar | `META-INF/jarjar/metadata.json` (with Maven coordinates) | `JarInJarSource.JarJar` + `MavenArtifact` |
 | Legacy Forge (≤ 1.12.2), Sinytra Connector | `MANIFEST.MF` → `ContainedDeps`, `Embedded-Dependencies-Mod` | `JarInJarSource.Manifest` |
 
-Every jar, root or nested, also reports the **mods it defines** (`ModInfo`: loader, id, version, name) from
-`fabric.mod.json`, `quilt.mod.json`, `META-INF/mods.toml` and `META-INF/neoforge.mods.toml`. A `mods.toml` that
-depends on `neoforge` is attributed to NeoForge, and `${file.jarVersion}` is resolved from `Implementation-Version`.
-Nesting is followed recursively; a jar declared by several mechanisms appears once, with combined `Source` flags.
+Every jar, root or nested, reports the mods it defines. Nesting is followed recursively; a jar declared by several
+mechanisms appears once, with combined `Source` flags.
 
 Broken input never aborts the walk: missing, corrupt, oversized or encrypted nested jars and malformed metadata are
 recorded as `JarProblem`s on the affected node. Only an unreadable *root* file throws (`InvalidDataException`,
@@ -74,7 +145,7 @@ sealed class MyLoaderReader : IJarMetadataReader
     public void Read(ReadOnlySpan<byte> content, IJarMetadataSink sink)
     {
         // parse content, then report what you found:
-        sink.AddMod(new ModInfo(ModLoader.Fabric, "id", "1.0", "Name"));
+        sink.AddMod(new ModInfo { Loader = ModLoader.Fabric, Id = "id", Version = "1.0", Name = "Name" });
         sink.AddNestedJar("libs/dependency.jar", JarInJarSource.Fabric);
     }
 }
@@ -105,14 +176,14 @@ every OS, as long as any handle is open.
   A *deflated* one is inflated into an `ArrayPool` buffer, which is returned as soon as its subtree is built.
   At any time, memory holds at most one nested jar per nesting level.
 
-Benchmark ([`benchmarks/`](benchmarks/JarInJarParser.Benchmarks)) on the 78 real mods of three instances (272 nested
-jars, 61.5 MB inflated), Apple Silicon, .NET 10:
+Benchmark ([`benchmarks/`](benchmarks/McModInfo.Parser.Benchmarks)) on the 78 real mods of three instances (272 nested
+jars, 61.5 MB inflated, every mod's full information and dependencies), Apple Silicon, .NET 10:
 
 | Approach | Time | Allocated |
 |---|---:|---:|
-| `ZipArchive` + `JsonDocument` (conventional; reads only Fabric and JarJar) | 141 ms | 234 MB |
-| `JarParser.Parse`, sequential | 113 ms | 0.69 MB |
-| `JarParser.ParseManyAsync` | 25 ms | 0.70 MB |
+| `ZipArchive` + `JsonDocument` (conventional; reads only Fabric and JarJar declarations) | 139 ms | 229 MB |
+| `JarParser.Parse`, sequential | 112 ms | 2.5 MB |
+| `JarParser.ParseManyAsync` | 25 ms | 2.5 MB |
 
 Nearly all of the remaining sequential time goes to zlib inflating the nested jars. A deflated zip keeps its
 directory at the end, so it has to be inflated in full. Parsing all 78 mods costs less than inflating their nested
@@ -123,13 +194,16 @@ jars with `System.IO.Compression` alone.
 Interface-oriented and layered. Each layer depends only on the abstractions of the layer beneath it.
 
 ```
-JarInJarParser            Public API: IJarParser / JarParser (composition root), JarParserOptions,
-                          JarNode, ModInfo, MavenArtifact, JarProblem, IJarMetadataReader / IJarMetadataSink
+McModInfo.Parser          Public API: IJarParser / JarParser (composition root), JarParserOptions, JarNode,
+                          ModInfo, ModDependency, DependencyLink, MavenArtifact, JarProblem,
+                          IJarMetadataReader / IJarMetadataSink (extension point)
    │
    ├─ Resolution          JarTreeResolver: depth-first walk, limits, error isolation
    │                      JarMetadataCollector: IJarMetadataSink, merging and placeholder resolution
+   │                      DependencyLinker: dependency → providing mod within a jar tree
    │        │ depends on IJarArchive + IJarMetadataReader
-   ├─ Metadata            one IJarMetadataReader per format: Fabric, Quilt, JarJar, mods.toml, MANIFEST.MF
+   ├─ Metadata            one IJarMetadataReader per format: fabric.mod.json (+ FabricEra), quilt.mod.json,
+   │                      jarjar/metadata.json, (neoforge.)mods.toml, mcmod.info, litemod.json, MANIFEST.MF
    │                      Json (Utf8JsonReader helpers), TomlScanner
    └─ Archive             IJarArchive ← ZipJarArchive (central directory, ZIP64, stored/deflated)
                           IByteSource ← File (RandomAccess) / Memory (pooled) / Slice (zero-copy) / Stream
@@ -138,13 +212,14 @@ JarInJarParser            Public API: IJarParser / JarParser (composition root),
 ## Building and testing
 
 ```bash
-dotnet test --project tests/JarInJarParser.Tests
-dotnet run -c Release --project benchmarks/JarInJarParser.Benchmarks -- --filter '*'
+dotnet test --project tests/McModInfo.Parser.Tests
+dotnet run -c Release --project benchmarks/McModInfo.Parser.Benchmarks -- --filter '*'
 ```
 
-`RealModsTests` parse every jar in the `mods` folders under `JARINJAR_SAMPLES` (default
-`~/Documents/minecraft/versions`) and check each node against an independent `ZipArchive` + `JsonDocument`
-reading. They are skipped when no samples exist.
+`RealModsTests` parse every mod file in the folders listed in `MCMODINFO_SAMPLES` (separated by `:` on Unix, `;` on
+Windows; default: the `mods` folders under `~/Documents/minecraft/versions`, plus `~/Downloads/legacy-fabric` and
+`~/Downloads/liteloader`). They check each node's nested jars and mods against an independent `ZipArchive` +
+`JsonDocument` reading, and are skipped when no samples exist.
 
 ## License
 

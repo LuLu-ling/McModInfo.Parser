@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>McModInfo.Parser</RootNamespace>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup Label="NuGet">
+    <PackageId>McModInfo.Parser</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>LuLu-ling</Authors>
+    <Description>Fast, allocation-conscious, non-locking parser for Minecraft mod files: mod information and dependencies of Fabric, Legacy Fabric, Quilt, Forge, NeoForge and LiteLoader mods, plus their Jar-in-Jar (JiJ) dependencies and the links between them.</Description>
+    <PackageTags>minecraft;mods;fabric;legacy-fabric;quilt;forge;neoforge;liteloader;jar-in-jar;jij;jarjar;mcmod.info</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <InternalsVisibleTo Include="McModInfo.Parser.Tests" />
+    <InternalsVisibleTo Include="McModInfo.Parser.Benchmarks" />
+  </ItemGroup>
+
+</Project>

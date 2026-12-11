@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/McModInfo.Parser/McModInfo.Parser.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/McModInfo.Parser.Tests/McModInfo.Parser.Tests.csproj" />
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/McModInfo.Parser.Benchmarks/McModInfo.Parser.Benchmarks.csproj" />
+  </Folder>
+</Solution>
