@@ -1,0 +1,68 @@
+name: Publish to NuGet
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional package version override (e.g. 1.0.0). Leave empty to use csproj Version.'
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve package version
+        id: version
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "value=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "release" ]; then
+            tag="${{ github.event.release.tag_name }}"
+            echo "value=${tag#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & Test
+        run: dotnet test --project tests/McModInfo.Parser.Tests --configuration Release
+
+      - name: Pack NuGet package
+        run: |
+          VERSION_ARG=""
+          if [ -n "${{ steps.version.outputs.value }}" ]; then
+            VERSION_ARG="-p:Version=${{ steps.version.outputs.value }}"
+          fi
+          dotnet pack src/McModInfo.Parser/McModInfo.Parser.csproj \
+            --configuration Release \
+            $VERSION_ARG \
+            --output ./artifacts/nuget
+
+      - name: NuGet Login (Trusted Publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER || 'LuLu-ling' }}
+
+      - name: Push to NuGet
+        run: |
+          dotnet nuget push ./artifacts/nuget/*.nupkg \
+            --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate

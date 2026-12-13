@@ -12,9 +12,14 @@
     <PackageId>McModInfo.Parser</PackageId>
     <Version>1.0.0</Version>
     <Authors>LuLu-ling</Authors>
+    <Copyright>Copyright © 2026 LuLu-ling</Copyright>
     <Description>Fast, allocation-conscious, non-locking parser for Minecraft mod files: mod information and dependencies of Fabric, Legacy Fabric, Quilt, Forge, NeoForge and LiteLoader mods, plus their Jar-in-Jar (JiJ) dependencies and the links between them.</Description>
     <PackageTags>minecraft;mods;fabric;legacy-fabric;quilt;forge;neoforge;liteloader;jar-in-jar;jij;jarjar;mcmod.info</PackageTags>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/LuLu-ling/McModInfo.Parser</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/LuLu-ling/McModInfo.Parser</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
